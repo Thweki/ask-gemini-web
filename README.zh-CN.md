@@ -71,3 +71,21 @@ draft({ prompt, model?, thinking?, task? }) → { id, state, promptSha256, resul
 标准命令与 runner 为 `ask-gemini-web` 和 `scripts/ask-gemini-web.mjs`。旧 `gemini-draft` 命令与 runner 仍可使用，但会在 stderr 输出弃用提示；`--json`/`--compact` 的 stdout 保持可解析。仅在新文件不存在时读取 `gemini-draft.config.json`；仅在对应新变量未设置时读取 `GEMINI_DRAFT_CDP` / `GEMINI_DRAFT_HOME` / `GEMINI_DRAFT_CHROME`（runner 的 APP 变量同理）。
 
 home 顺序：`--home` → 新/旧 HOME 环境变量 → 项目 `home` → 已存在的 `.ask-gemini-web` → 已存在的新平台目录 → 已存在的 `.gemini-draft` 或旧平台目录 → 新平台默认目录。平台默认值为 `~/.local/share/ask-gemini-web` 或 `%LOCALAPPDATA%\ask-gemini-web`（无 LOCALAPPDATA 时用用户目录）；旧目录使用 `gemini-draft`。若隐式项目 `home` 指向尚不存在的 `.ask-gemini-web` 或 `ask-gemini-web`，但同级 `.gemini-draft` 或 `gemini-draft` 已存在，则回退到旧目录并输出弃用提示；显式命令行/环境变量 home 路径始终优先。保留所选 home 的 `connection.json`、`chrome-profile` 和任务记录，不自动复制或迁移 profile。CDP 顺序为命令行 `--cdp` → 新/旧 CDP 环境变量 → `--remembered-cdp` → 所选 home 的 `connection.json` → 项目 `cdp` → 默认值。
+
+## 分批处理多个任务
+
+复用单任务的 JSON 或 YAML 文件。先预览，确认后再准备。保存准备命令返回的批次 ID。
+
+```sh
+ask-gemini-web batch prepare examples/auto.yaml examples/article.yaml --dry-run
+ask-gemini-web batch prepare examples/auto.yaml examples/article.yaml
+ask-gemini-web batch status <批次ID>
+ask-gemini-web batch run <批次ID> --next
+ask-gemini-web batch run <批次ID>
+```
+
+每批支持 1–20 个任务。准备前统一检查任务内容和输出冲突。预览只显示摘要、哈希和字节数，不写文件。正式准备会在本地保存渲染后的提示词与素材快照。只有 `batch run` 会连接 Gemini，`--next` 仅处理下一个未完成项。
+
+任务按输入顺序执行，遇到错误立即停止。排查后用原批次 ID 继续，已完成的任务会跳过，提交状态不明确的任务沿用原会话恢复。请勿重复准备同一批次来重试，否则会生成独立的新任务。网页本身的用量限制仍然适用。
+
+使用本机 Chromium 跑离线测试时，可以在 `npm test` 前设置 `TEST_CHROME_PATH`，仅测试进程使用这个路径。
