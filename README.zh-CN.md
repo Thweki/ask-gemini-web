@@ -79,6 +79,7 @@ home 顺序：`--home` → 新/旧 HOME 环境变量 → 项目 `home` → 已�
 ```sh
 ask-gemini-web batch prepare examples/auto.yaml examples/article.yaml --dry-run
 ask-gemini-web batch prepare examples/auto.yaml examples/article.yaml
+ask-gemini-web batch list --limit 10
 ask-gemini-web batch status <批次ID>
 ask-gemini-web batch run <批次ID> --next
 ask-gemini-web batch run <批次ID>
@@ -87,5 +88,7 @@ ask-gemini-web batch run <批次ID>
 每批支持 1–20 个任务。准备前统一检查任务内容和输出冲突。预览只显示摘要、哈希和字节数，不写文件。正式准备会在本地保存渲染后的提示词与素材快照。只有 `batch run` 会连接 Gemini，`--next` 仅处理下一个未完成项。
 
 任务按输入顺序执行，遇到错误立即停止。排查后用原批次 ID 继续，已完成的任务会跳过，提交状态不明确的任务沿用原会话恢复。请勿重复准备同一批次来重试，否则会生成独立的新任务。网页本身的用量限制仍然适用。
+
+关掉终端后，可在同一数据目录执行 `batch list` 找回批次 ID。列表按本地清单修改时间从新到旧排列，默认显示 20 组，可用 `--limit` 指定 1 到 100 组。正常记录只显示 ID、创建时间、进度和状态。损坏的记录显示为 `unreadable`，不影响其余条目。继续前先用 `batch status` 核对具体任务。
 
 使用本机 Chromium 跑离线测试时，可以在 `npm test` 前设置 `TEST_CHROME_PATH`，仅测试进程使用这个路径。

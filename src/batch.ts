@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import type { Settings } from './config.js';
@@ -9,7 +9,7 @@ import { loadJob, resume, RunStore, runSummary, type Run } from './jobs.js';
 
 const maxJobs = 20;
 const manifestSchema = z.object({
-  version: z.literal(1), id: z.uuidv4(), createdAt: z.string(),
+  version: z.literal(1), id: z.uuidv4(), createdAt: z.iso.datetime(),
   jobs: z.array(z.object({
     id: z.uuidv4(), hash: z.string().regex(/^[0-9a-f]{64}$/),
     source: z.string(), output: z.string().optional(),
@@ -113,6 +113,49 @@ async function loadBatch(config: Settings, id: string) {
 
 function done(run: Run) {
   return run.state === 'complete' && !run.lastError;
+}
+
+/** Find a lost batch ID without exposing prompts, paths, results or browser details. */
+export async function listBatches(config: Settings, limit = 20) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+    throw new DraftError('INVALID_BATCH_LIMIT', '批次列表长度必须为 1–100 的整数。');
+  }
+  const folder = path.join(config.home, 'batches');
+  let entries;
+  try { entries = await readdir(folder, {withFileTypes: true}); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {total: 0, batches: []};
+    throw error;
+  }
+  // A published manifest never needs rewriting as the runs advance. Order by
+  // its local timestamp, and only open runs from the requested page.
+  const files: {id: string; mtime: number}[] = [];
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
+    const id = entry.name.slice(0, -5);
+    if (!z.uuidv4().safeParse(id).success) continue;
+    try {
+      const file = await lstat(manifestPath(config, id));
+      if (file.isFile()) files.push({id, mtime: file.mtimeMs});
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+  files.sort((a,b) => b.mtime - a.mtime || a.id.localeCompare(b.id));
+  const batches = [];
+  for (const {id} of files.slice(0, limit)) {
+    try {
+      const {manifest, runs} = await loadBatch(config, id);
+      const completed = runs.filter(done).length;
+      const state = completed === runs.length ? 'complete' : runs.some(run => run.lastError) ? 'stopped' : 'pending';
+      batches.push({id, createdAt: manifest.createdAt, total: runs.length, completed, state});
+    } catch (error) {
+      if (!(error instanceof DraftError && error.code === 'INVALID_BATCH')) throw error;
+      // A damaged entry should not hide other recoverable batches.
+      batches.push({id, state: 'unreadable'});
+    }
+  }
+  return {total: files.length, batches};
 }
 
 export async function batchStatus(config: Settings, id: string) {

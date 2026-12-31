@@ -6,4 +6,4 @@ export async function draft(input: unknown, config: Settings = settings({})) {
   return runSummary(await execute(config, await compileJob(input), () => {}));
 }
 export { compileJob, loadJob, resume, runSummary } from './jobs.js';
-export { prepareBatch, batchStatus, runBatch } from './batch.js';
+export { prepareBatch, batchStatus, listBatches, runBatch } from './batch.js';

@@ -1,10 +1,10 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { prepareBatch, runBatch, batchStatus } from '../src/batch.js';
+import { prepareBatch, runBatch, batchStatus, listBatches } from '../src/batch.js';
 import { settings } from '../src/config.js';
 import { RunStore } from '../src/jobs.js';
 import { DraftError } from '../src/errors.js';
@@ -142,4 +142,60 @@ test('a file created after preparation blocks the full batch before browser use'
   await assert.rejects(runBatch(config, batch.id, ignore, false, offline), {code: 'OUTPUT_EXISTS'});
   assert.equal(await readFile(path.join(folder, 'late.md'), 'utf8'), 'my file');
   assert.equal((await batchStatus(config, batch.id)).jobs[0].errorCode, undefined);
+});
+
+test('batch list finds local IDs, reports progress without prompt or path data, and never needs Chrome', async t => {
+  const {config, prepare, store} = await fixture(t);
+  assert.deepEqual(await listBatches(config), {total: 0, batches: []});
+  await assert.rejects(readdir(config.home), {code: 'ENOENT'});
+  const batch = await prepare();
+  const run = await store.read(batch.jobs[0].id);
+  run.state = 'collected';
+  await writeFile(path.join(store.directory(run.id), 'draft.md'), 'private output');
+  await store.save(run);
+  await runBatch(config, batch.id, ignore, true, offline);
+  const read = () => execFileSync(process.execPath, ['--import', 'tsx', 'src/cli.ts',
+    '--home', config.home, '--compact', 'batch', 'list', '--limit', '1'], {encoding: 'utf8'});
+  const listing = read();
+  assert.deepEqual(JSON.parse(listing), {total: 1, batches: [{
+    id: batch.id, createdAt: batch.createdAt, total: 2, completed: 1, state: 'pending',
+  }]});
+  assert.doesNotMatch(listing, /write 中文|private|first\.json|articles|draft\.md|prompt|source|output/);
+  const second = await store.read(batch.jobs[1].id);
+  second.lastError = {code: 'AUTH_REQUIRED', message: 'private diagnostic'};
+  await store.save(second);
+  const stopped = await listBatches(config);
+  assert.equal(stopped.batches[0].state, 'stopped');
+  assert.doesNotMatch(JSON.stringify(stopped), /private|AUTH_REQUIRED/);
+  second.state = 'collected';
+  await store.save(second);
+  await runBatch(config, batch.id, ignore, false, offline);
+  assert.equal((await listBatches(config)).batches[0].state, 'complete');
+});
+
+test('most recent manifests appear first and a broken record does not hide the rest', async t => {
+  const {config, prepare} = await fixture(t);
+  for (const bad of [0, -1, 1.1, NaN, 101, Infinity]) {
+    await assert.rejects(listBatches(config, bad), {code: 'INVALID_BATCH_LIMIT'});
+  }
+  const old = await prepare();
+  const newer = await prepare();
+  const folder = path.join(config.home, 'batches');
+  await writeFile(path.join(folder, 'unrelated.json'), 'not a batch');
+  await writeFile(path.join(folder, old.id + '.json'), 'broken');
+  await utimes(path.join(folder, old.id + '.json'), 1, 1);
+  const listing = await listBatches(config, 1);
+  assert.equal(listing.total, 2);
+  assert.deepEqual(listing.batches.map(row => row.id), [newer.id]);
+  assert.deepEqual((await listBatches(config)).batches[1], {id: old.id, state: 'unreadable'});
+});
+
+test('list does not echo private data from a malformed timestamp', async t => {
+  const {config, prepare} = await fixture(t);
+  const batch = await prepare();
+  const file = path.join(config.home, 'batches', batch.id + '.json');
+  const manifest = JSON.parse(await readFile(file, 'utf8'));
+  manifest.createdAt = 'private data accidentally placed in this field';
+  await writeFile(file, JSON.stringify(manifest));
+  assert.deepEqual(await listBatches(config), {total: 1, batches: [{id: batch.id, state: 'unreadable'}]});
 });

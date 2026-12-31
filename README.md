@@ -77,11 +77,14 @@ Use the same JSON or YAML files as single runs. Start with a preview and keep th
 ```sh
 ask-gemini-web batch prepare examples/auto.yaml examples/article.yaml --dry-run
 ask-gemini-web batch prepare examples/auto.yaml examples/article.yaml
+ask-gemini-web batch list --limit 10
 ask-gemini-web batch status <batch-id>
 ask-gemini-web batch run <batch-id> --next
 ask-gemini-web batch run <batch-id>
 ```
 
 Preparation checks 1–20 files together, including output conflicts. The preview prints hashes and sizes without writing prompts or connecting to Chrome. Preparing without `--dry-run` saves local prompt snapshots, including materials. Only `batch run` contacts Gemini. Use `--next` to process a single unfinished item. A failure stops the queue. Resolve the problem and continue with the same batch ID to preserve the original conversations. Preparing again creates a separate set of jobs.
+
+Lost the ID after closing a terminal? Run `batch list` in the same home. It shows IDs, creation times, progress and state without paths or content. It reads the 20 most recent local manifests by modification time by default. Pass `--limit` from 1 to 100 to change that number. A damaged record appears as `unreadable` and leaves the other entries available. Check the chosen ID with `batch status` before continuing.
 
 For local fixture tests with an installed Chromium executable, set `TEST_CHROME_PATH` before running `npm test`. This setting only affects the tests.

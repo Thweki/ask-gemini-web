@@ -57,6 +57,8 @@ Home precedence is `--home` → new/legacy home environment variable → project
 
 Use `batch prepare job1.json job2.yaml --dry-run` to check 1–20 inputs without writing or connecting. Drop `--dry-run` to freeze rendered inputs under the configured home. The returned `id` belongs to the batch. Each `jobs[].id` is also an ordinary run ID.
 
+If the ID was lost, `batch list --limit 10` reads recent manifests from the same home. It returns `{total, batches}`. Each readable entry includes `id`, `createdAt`, `total`, `completed` and `state` (`pending`, `stopped` or `complete`). An unreadable batch includes just `id` and `state: "unreadable"`. The default limit is 20 and the range is 1–100. Verify the intended batch with `batch status` before resuming.
+
 `batch status <id>` reads the local ledger. `batch run <id> --next` works on just the next unfinished item. `batch run <id>` processes the remaining items in order until done or stopped by a failure. Only run jobs whose submission the user authorized. After an interruption, reuse the batch ID. An uncertain send must be recovered from the original conversation. Never create a replacement batch as a retry. Keep the same home between commands.
 
 The batch summary contains paths, prompt hashes, selection metadata and error codes. Prompt text, included materials and generated content stay in the per-run files. Treat the local home and its backups as private.
