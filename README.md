@@ -69,3 +69,22 @@ The first reachable browser is retained, including when signed out: `AUTH_LOGGED
 The canonical command and runner are `ask-gemini-web` and `scripts/ask-gemini-web.mjs`. The deprecated `gemini-draft` command and runner still forward to them. Configuration uses `ask-gemini-web.config.json`; `gemini-draft.config.json` is read only when the new file is absent. Environment variables are `ASK_GEMINI_WEB_CDP`, `ASK_GEMINI_WEB_HOME`, and `ASK_GEMINI_WEB_CHROME` (runner runtime override: `ASK_GEMINI_WEB_APP`); corresponding `GEMINI_DRAFT_*` variables remain fallbacks only when the new variable is unset. Deprecated names emit notes on stderr, including with `--json`/`--compact`; stdout stays machine-readable.
 
 Home precedence is `--home` → new/legacy home environment variable → project `home` → existing project `.ask-gemini-web` → existing platform home → existing legacy project `.gemini-draft` or platform home → new platform default. Platform defaults are `~/.local/share/ask-gemini-web` or `%LOCALAPPDATA%\ask-gemini-web` (user home if LOCALAPPDATA is absent). Legacy homes use the same paths with `gemini-draft`. If an implicit project `home` names a missing `.ask-gemini-web` or `ask-gemini-web` directory, an existing sibling `.gemini-draft` or `gemini-draft` is reused with a deprecation note. Explicit CLI/environment home paths always win. The selected home's `connection.json`, `chrome-profile`, and saved runs are reused in place; profiles are never copied or migrated. CDP precedence is CLI `--cdp` → new/legacy CDP environment → `--remembered-cdp` → selected home's `connection.json` → project `cdp` → default.
+
+## Prepare a batch locally
+
+Use the same JSON or YAML files as single runs. Start with a preview and keep the batch ID returned by preparation.
+
+```sh
+ask-gemini-web batch prepare examples/auto.yaml examples/article.yaml --dry-run
+ask-gemini-web batch prepare examples/auto.yaml examples/article.yaml
+ask-gemini-web batch list --limit 10
+ask-gemini-web batch status <batch-id>
+ask-gemini-web batch run <batch-id> --next
+ask-gemini-web batch run <batch-id>
+```
+
+Preparation checks 1–20 files together, including output conflicts. The preview prints hashes and sizes without writing prompts or connecting to Chrome. Preparing without `--dry-run` saves local prompt snapshots, including materials. Only `batch run` contacts Gemini. Use `--next` to process a single unfinished item. A failure stops the queue. Resolve the problem and continue with the same batch ID to preserve the original conversations. Preparing again creates a separate set of jobs.
+
+Lost the ID after closing a terminal? Run `batch list` in the same home. It shows IDs, creation times, progress and state without paths or content. It reads the 20 most recent local manifests by modification time by default. Pass `--limit` from 1 to 100 to change that number. A damaged record appears as `unreadable` and leaves the other entries available. Check the chosen ID with `batch status` before continuing.
+
+For local fixture tests with an installed Chromium executable, set `TEST_CHROME_PATH` before running `npm test`. This setting only affects the tests.

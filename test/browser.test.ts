@@ -13,11 +13,16 @@ import { compileJob, execute, loadJob, resume, RunStore } from '../src/jobs.js';
 import { settings } from '../src/config.js';
 import { previewSelection, selectForTask } from '../src/selection.js';
 
+import { prepareBatch, runBatch } from '../src/batch.js';
+
+const browserOptions = process.env.TEST_CHROME_PATH
+  ? { executablePath: process.env.TEST_CHROME_PATH, headless: true }
+  : { channel: 'chrome', headless: true };
 let browser: Browser;
 const fixture = await readFile(new URL('./fixtures/gemini.html', import.meta.url), 'utf8');
 before(async () => {
   // Headless temporary profile over a private pipe; all network requests are intercepted.
-  browser = await chromium.launch({ channel: 'chrome', headless: true });
+  browser = await chromium.launch({ ...browserOptions });
 });
 after(async () => { await browser?.close(); });
 
@@ -145,7 +150,7 @@ test('successful CLI generation keeps stderr empty for compact/json/quiet modes'
   if (!port) { t.skip('Isolated CDP ports 9444 and 9555 are unavailable.'); return; }
   const home = await mkdtemp(path.join(os.tmpdir(), 'gemini-cli-cdp-'));
   const ctx = await chromium.launchPersistentContext(path.join(home, 'test-profile'), {
-    channel: 'chrome', headless: true, args: [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1'],
+    ...browserOptions, args: [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1'],
   });
   try {
     await ctx.route('**/*', route => route.fulfill({ contentType: 'text/html', body: fixture }));
@@ -234,7 +239,7 @@ test('real CDP disconnect preserves uncertain and incomplete tasks for resume wi
   if (!port) { assert.ok(!process.env.CI, 'CI requires an isolated CDP port.'); t.skip('Isolated CDP ports unavailable.'); return; }
   const home = await mkdtemp(path.join(os.tmpdir(), 'gemini-recovery-cdp-'));
   const ctx = await chromium.launchPersistentContext(path.join(home, 'test-profile'), {
-    channel: 'chrome', headless: true, args: [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1'],
+    ...browserOptions, args: [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1'],
   });
   try {
     await ctx.route('**/*', route => route.fulfill({ contentType: 'text/html', body: fixture }));
@@ -438,6 +443,27 @@ test('submission collects Markdown and completed resume never sends again', asyn
     assert.deepEqual(ctx.pages(), [userTab]);
     assert.equal(await userTab.evaluate(() => localStorage.getItem('totalSends')), '1');
   } finally { await ctx.close(); await rm(home, { recursive: true, force: true, maxRetries: 5 }); }
+});
+
+test('a batch uses separate task tabs and skips already completed items on the next invocation', async () => {
+  const ctx = await context();
+  const home = await mkdtemp(path.join(os.tmpdir(), 'gemini-queue-'));
+  try {
+    const files = ['a.json', 'b.json'].map(name => path.join(home, name));
+    for (const file of files) await writeFile(file, JSON.stringify({ prompt: 'Write about ' + path.basename(file) }));
+    const config = settings({home});
+    const userTab = await page(ctx, GEMINI + '/offline-conversation');
+    const batch = await prepareBatch(config, files);
+    assert.ok('id' in batch);
+    const first = await runBatch(config, batch.id, () => {}, true, factory(ctx));
+    assert.equal(first.completed, 1);
+    assert.equal(await userTab.evaluate(() => localStorage.getItem('totalSends')), '1');
+    const last = await runBatch(config, batch.id, () => {}, false, factory(ctx));
+    assert.equal(last.completed, 2);
+    assert.equal(await userTab.evaluate(() => localStorage.getItem('totalSends')), '2');
+    for (const job of last.jobs) assert.match(await readFile(job.result!, 'utf8'), /# Fixture draft/);
+    assert.deepEqual(ctx.pages(), [userTab]);
+  } finally { await ctx.close(); await rm(home, {recursive: true, force: true, maxRetries: 5}); }
 });
 
 test('lost click acknowledgement resumes original response without duplicate submission', async () => {

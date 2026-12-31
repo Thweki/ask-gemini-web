@@ -3,6 +3,7 @@ import { Command, CommanderError } from 'commander';
 import { copyFile, mkdir } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
+import { prepareBatch, runBatch, batchStatus, listBatches } from './batch.js';
 import { settings } from './config.js';
 import { Connection, findChrome, shutdown, startChrome } from './browser.js';
 import { Gemini } from './gemini.js';
@@ -177,6 +178,19 @@ program.command('run [job]').description('一次调用完成自动选择、写�
     if (options.dryRun) { report({ dryRun: true, ...job, promptSha256: job.sha256 }); return; }
     report(runSummary(await execute(config(), job, info)));
   });
+
+const batch = program.command('batch').description('本地准备任务批次，按原顺序逐个运行和恢复');
+batch.command('prepare <jobs...>').description('校验全部任务并保存本地快照，不连接浏览器')
+  .option('--dry-run', '只列出任务摘要，不写入文件')
+  .action(async (files: string[], options) => report(await prepareBatch(config(), files, options.dryRun)));
+batch.command('list').description('查看最近的本地批次 ID 和进度，不连接浏览器')
+  .option('--limit <number>', '列出 1 至 100 个批次', Number, 20)
+  .action(async options => report(await listBatches(config(), options.limit)));
+batch.command('status <id>').description('读取批次进度，不连接浏览器')
+  .action(async id => report(await batchStatus(config(), id)));
+batch.command('run <id>').description('按顺序处理未完成的任务，失败后停止，重复调用可继续')
+  .option('--next', '仅处理第一个未完成的任务')
+  .action(async (id, options) => report(await runBatch(config(), id, info, options.next)));
 
 program.command('status <id>').description('读取本地任务记录，不连接浏览器').action(async id => {
   report(await new RunStore(config()).read(id));
